@@ -26,6 +26,7 @@ import {
   type SessionSearchDeferredCommitScheduler,
   type SessionSearchFileWrite
 } from './session-search-deferred-commit'
+import { compareTitleRepairRows } from './session-search-title-repair'
 import { deleteSearchMessages, searchMessageRows } from './session-search-message-rows'
 import { recordSessionSearchDeletedRows } from './session-search-index-compaction'
 
@@ -148,6 +149,10 @@ export class SessionSearchIndexWriter {
     // Recheck inside each transaction to prevent stale chunks resurrecting deleted or superseded rows.
     let expected = opened
     const openedSession = opened?.session_row_id ?? null
+    let matches =
+      opened?.byte_offset === PARTIAL_FILE_CURSOR && openedSession !== null
+        ? compareTitleRepairRows(db, openedSession)
+        : null
     let hash =
       append && openedSession !== null
         ? this.records.contentHash(openedSession)
@@ -238,11 +243,14 @@ export class SessionSearchIndexWriter {
         return
       }
       for (const row of rows) {
+        if (matches && !matches(row)) {
+          matches = null
+        }
         buffer.add(row)
         if (!buffer.ready) {
           continue
         }
-        const named = identity?.() ?? null
+        const named = matches ? null : (identity?.() ?? null)
         if (!named && buffer.spillReady) {
           buffer.spill()
           yieldNeeded = true
@@ -279,6 +287,10 @@ export class SessionSearchIndexWriter {
           return false
         }
         const decoded = outcome.session
+        if (decoded && matches?.()) {
+          buffer.clear()
+          batchState.replaced = true
+        }
         const unindexedPrefix = append && opened?.session_row_id === null && decoded !== null
         if (
           this.scheduleDeferredCommit &&

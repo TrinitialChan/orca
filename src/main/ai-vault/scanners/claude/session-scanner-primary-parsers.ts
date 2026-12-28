@@ -33,7 +33,9 @@ import { claudeHarnessTurnTitle } from './claude-harness-turn-title'
 import { asRecord } from '../../parsing/session-record-fields'
 import { claudeResponseUsageDelta, type ClaudeUsageTokens } from './claude-response-usage'
 import {
-  extractMessageText,
+  extractContentText,
+  extractPreviewContentText,
+  normalizeExplicitTitleText,
   normalizeTitleText
 } from '../../parsing/session-scanner-text-normalization'
 import { extractString } from '../../../../shared/text/trimmed-string'
@@ -169,7 +171,7 @@ export function consumeClaudeSessionRecord(
   updateLatestLocation(accumulator, record)
 
   if (record.type === 'custom-title') {
-    accumulator.title = normalizeTitleText(extractString(record.customTitle) ?? '')
+    accumulator.title = normalizeExplicitTitleText(extractString(record.customTitle) ?? '')
     return
   }
 
@@ -206,17 +208,18 @@ export function consumeClaudeSessionRecord(
 
   if (record.type === 'user') {
     accumulator.messageCount++
-    const title = extractMessageText(record.message)
-    // Known injected tags may lack isMeta; custom tags must remain real prompts rather than fallback titles.
-    const isHarnessTurn = title != null && isKnownHarnessInjectedUserTurnText(title)
-    const isMetaUserTurn = record.isMeta === true || isHarnessTurn
     const content = asRecord(record.message)?.content
+    const opening = extractPreviewContentText(content)
+    // Known injected tags may lack isMeta; custom tags must remain real prompts rather than fallback titles.
+    const isHarnessTurn = opening != null && isKnownHarnessInjectedUserTurnText(opening)
+    const isMetaUserTurn = record.isMeta === true || isHarnessTurn
     addSessionContent(accumulator, 'user', content, record.timestamp, {
       seedFirstUserPrompt: !isMetaUserTurn
     })
     // A caveat precedes local commands (/clear, /model) and bash-mode input, which name nothing.
     const followsLocalCommandCaveat = state.afterLocalCommandCaveat
-    state.afterLocalCommandCaveat = isHarnessTurn && title.startsWith('<local-command-caveat')
+    state.afterLocalCommandCaveat = isHarnessTurn && opening.startsWith('<local-command-caveat')
+    const title = extractContentText(content)
     if (!title) {
       return
     }

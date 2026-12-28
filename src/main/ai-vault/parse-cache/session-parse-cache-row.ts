@@ -1,3 +1,4 @@
+import { withoutRecentChatsForTitle } from '#shared/agent-session/conversation-naming/recent-chats-title'
 import {
   CLAUDE_PROJECT_CWD_REVISION,
   claudeProjectBuckets,
@@ -12,11 +13,18 @@ import {
 import type { PersistedSessionParseCacheEntry } from './session-parse-cache-store'
 import { isPlainRecord } from '../../../shared/validation/plain-record'
 
+function hasContextTitle(title: unknown): boolean {
+  return typeof title === 'string' && withoutRecentChatsForTitle(title, true) !== title
+}
+
 // Keep dependency metadata in the existing sidecar JSON. Older readers see no sidecar for revision-only rows.
 export function serializeSessionDependencies(
   entry: PersistedSessionParseCacheEntry
 ): string | null {
   const { sidecar, contentRevision } = entry
+  if (hasContextTitle(entry.session?.title)) {
+    return JSON.stringify({ sidecar, contentRevision, checkedContextTitle: true })
+  }
   if (contentRevision !== undefined) {
     return JSON.stringify({ sidecar, contentRevision })
   }
@@ -42,8 +50,14 @@ export function parsePersistedSessionParseCacheRow(
   ) {
     return null
   }
-  const sidecar = parsePersistedSidecar(entry.sidecar)
-  const contentRevision = isPlainRecord(entry.sidecar) ? entry.sidecar.contentRevision : undefined
+  // An older build can repopulate the same cache. Only trust context-like names checked by this parser.
+  const dependencies = isPlainRecord(entry.sidecar) ? entry.sidecar : undefined
+  const checked = dependencies?.checkedContextTitle === true
+  if (!checked && hasContextTitle(session?.title)) {
+    return null
+  }
+  const sidecar = parsePersistedSidecar(checked ? dependencies.sidecar : entry.sidecar)
+  const contentRevision = dependencies?.contentRevision
   const skippedRecords: SkippedTranscriptRecord[] = []
   if (entry.skippedRecords !== undefined) {
     if (!Array.isArray(entry.skippedRecords)) {

@@ -112,7 +112,22 @@ function titleSource(value: string, limit: number, automatic = true): string {
   if (limit !== SESSION_TITLE_TEXT_LIMIT) {
     return value
   }
-  const prompt = automatic ? withoutRecentChatsForTitle(value, true) : value
+  if (!automatic) {
+    return value
+  }
+  let start = 0
+  while (start < value.length) {
+    if (isWhitespaceCode(value.charCodeAt(start))) {
+      start++
+      continue
+    }
+    const end = hiddenTextBlockEnd(value, start)
+    if (end === null) {
+      break
+    }
+    start = end
+  }
+  const prompt = withoutRecentChatsForTitle(value.slice(start), true)
   return readAgentSessionContinuationSourceTitle(prompt) ?? prompt
 }
 

@@ -15,6 +15,8 @@ import { arrayValue, asRecord } from '../../parsing/session-record-fields'
 import { extractString } from '#shared/text/trimmed-string'
 import {
   extractContentText,
+  extractPreviewContentText,
+  normalizeExplicitTitleText,
   normalizeTitleText
 } from '../../parsing/session-scanner-text-normalization'
 import { numberValue } from '../../parsing/session-scanner-token-values'
@@ -45,7 +47,7 @@ function isInjectedContextMessage(message: Record<string, unknown>): boolean {
   if (message.role === 'system') {
     return true
   }
-  const text = extractContentText(message.content) ?? ''
+  const text = extractPreviewContentText(message.content) ?? ''
   return (
     text.startsWith('[Scheduled task]') ||
     firstTextBlock(message.content).startsWith('<system-reminder>')
@@ -104,7 +106,7 @@ function* foldJcodeSessionContent(
   accumulator.model = extractString(record.model)
   // Seed explicit titles before messages so the first prompt cannot replace them.
   accumulator.title =
-    normalizeTitleText(extractString(record.custom_title) ?? '') ||
+    normalizeExplicitTitleText(extractString(record.custom_title) ?? '') ||
     normalizeTitleText(extractString(record.title) ?? '') ||
     null
   accumulator.cwd = extractString(record.working_dir) ?? extractString(record.working_directory)
@@ -132,7 +134,7 @@ function consumeJcodeMessage(
   const role = PREVIEW_ROLE_BY_MESSAGE_ROLE[extractString(messageRecord.role) ?? ''] ?? 'unknown'
   const content = messageRecord.content
   if (role === 'user') {
-    const titleCandidate = normalizeTitleText(extractContentText(content) ?? '')
+    const titleCandidate = extractContentText(content)
     if (titleCandidate) {
       accumulator.title ??= titleCandidate
     }

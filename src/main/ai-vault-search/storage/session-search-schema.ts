@@ -162,11 +162,6 @@ const FILES_REPAIR_SQL =
     'handed_off_title_files_version',
     `sessions.title LIKE 'Continue work from the prior Orca session%' OR sessions.title LIKE 'The saved chat history below provides context%'`
   ) +
-  // Bot chats titled with the recent-chats list or worker warning Orca puts before the request.
-  sessionFilesRepairSql(
-    'recent_chats_title_files_version',
-    `sessions.title LIKE '[Orca: your other chats active%' OR sessions.title LIKE '[Orca: Worker status%'`
-  ) +
   // Claude titles opening with editor context, and Codex titles holding a `!` command's record.
   sessionFilesRepairSql(
     'injected_block_title_files_version',
@@ -226,10 +221,28 @@ const FILES_REPAIR_SQL =
   ) +
   sessionFilesRepairSql('orca_journal_task_folder_cwd_files_version', '1 = 1', '*#orca-journal:*')
 
+export const BOT_TITLE_PREDICATE = `(instr(title, '[Orca: your other chats active') = 1 OR instr(title, '[Orca: Worker status') = 1
+    OR instr(title, '[Orca: your live work now') = 1 OR instr(title, '[Orca: you have no live work') = 1)`
+
+// Replacement sessions get new IDs, including those written by an older build after a rollback.
+const BOT_TITLE_REPAIR_SQL = `
+SAVEPOINT bot_title_repair;
+UPDATE files SET byte_offset = ${PARTIAL_FILE_CURSOR},
+  state = CASE state WHEN 'failed' THEN 'current' ELSE state END, fail_count = 0, failed_mtime_ms = NULL
+WHERE session_row_id IN (
+  SELECT id FROM sessions WHERE id > COALESCE(
+    (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'bot_title_last_session_id'), 0
+  ) AND ${BOT_TITLE_PREDICATE}
+);
+INSERT INTO meta(key, value) VALUES ('bot_title_last_session_id', (SELECT coalesce(max(id), 0) FROM sessions))
+ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE meta.value <> excluded.value;
+RELEASE bot_title_repair;
+`
+
 export function openSessionSearchDatabase(path: string): SyncDatabase {
   return openVersionedCacheDatabase(path, {
     version: SESSION_SEARCH_SCHEMA_VERSION,
-    sql: `${SCHEMA_SQL}${FILES_REPAIR_SQL}`,
+    sql: `${SCHEMA_SQL}${FILES_REPAIR_SQL}${BOT_TITLE_REPAIR_SQL}`,
     afterSchema: (db) => {
       db.prepare('INSERT OR IGNORE INTO meta(key, value) VALUES (?, ?)').run(
         'index_incarnation',

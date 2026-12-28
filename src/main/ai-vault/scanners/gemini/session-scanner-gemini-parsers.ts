@@ -22,6 +22,7 @@ import { arrayValue, asRecord } from '../../parsing/session-record-fields'
 import { extractString } from '../../../../shared/text/trimmed-string'
 import { ownRetainedString } from '../../../../shared/text/own-retained-string'
 import { parseJsonObject } from '../../parsing/session-json-object'
+import { decodeSessionMessage } from '../../transcripts/session-decoded-message'
 import { extractContentText } from '../../parsing/session-scanner-text-normalization'
 import { tokenTotal } from '../../parsing/session-scanner-token-values'
 
@@ -82,7 +83,11 @@ function consumeGeminiJsonlRecordLine(
   updateTimeline(accumulator, extractString(record.lastUpdated))
   const id = extractString(record.id)
   const earlier = id !== null && latest.current?.id === id ? latest.current : null
-  const hasText = extractContentText(record.content) !== null
+  const hasText =
+    id !== null &&
+    decodeSessionMessage('assistant', record.content, null, { includeTools: false }).blocks.some(
+      (block) => block.kind === 'text' && block.text.trim().length > 0
+    )
   if (id !== null && earlier) {
     const tokens = tokenTotal(record.tokens)
     accumulator.totalTokens += tokens - earlier.tokens
